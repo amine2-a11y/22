@@ -1,5 +1,5 @@
 CACHE MANIFEST
-# Amine PS4 unified offline cache v20261113-amine-1402
+# Amine PS4 unified offline cache v20261201-900-memory-loaderfix
 CACHE:
 1000_1102/CSSFontFace.manifest
 1000_1102/includes/script.js
@@ -97,6 +97,7 @@ CACHE:
 900/module/utils.mjs
 900/module/view.mjs
 900/psfree.mjs
+900/psfree-fix/ps4-psfree-fix.bin
 900/psfree_lapse.cache
 900/rop/900.mjs
 900/send.mjs
