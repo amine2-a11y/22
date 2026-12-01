@@ -49,6 +49,16 @@ button{
 }
 button:active{transform:scale(.98)}
 .small{font-size:9px;color:#7792ad;margin-top:7px}
+.action-secondary{
+ width:260px;min-height:92px;margin:0 0 12px;padding:10px 14px;
+ border:1px solid rgba(20,137,255,.42);border-radius:12px;
+ background:linear-gradient(160deg,rgba(4,17,34,.88),rgba(1,8,18,.86));
+ box-shadow:0 0 20px rgba(0,104,255,.10);
+ display:flex;flex-direction:column;align-items:center;justify-content:center;
+}
+.action-secondary button{height:46px;width:196px;font-size:13px;background:linear-gradient(180deg,#164b82,#0a2b52)}
+.psfree-note{font-size:9px;color:#7792ad;margin-top:6px;text-align:center}
+.psfree-status{font-size:10px;color:#9eb4ca;min-height:14px;margin-top:5px;text-align:center}
 .status{font-size:11px;color:#94a9bd;margin:0 0 14px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#168cff;box-shadow:0 0 12px #168cff;margin-right:6px}
 .status b{color:#168cff}
@@ -86,6 +96,12 @@ if (window.applicationCache && window.applicationCache.status=='0') {
     <div class="small">FW 9.00 · AUTO START</div>
   </div>
 
+  <div class="action-secondary">
+    <button class="psfree-button" type="button" onclick="startPSFreeFix()">PSFREE FIX</button>
+    <div class="psfree-note">FW 9.00 · AFTER JAILBREAK</div>
+    <div id="psfree-status" class="psfree-status" role="status" aria-live="polite">READY</div>
+  </div>
+
   <div class="status"><span class="dot"></span>STATUS: <b>READY</b></div>
 
   <div class="logbox">
@@ -95,6 +111,18 @@ if (window.applicationCache && window.applicationCache.status=='0') {
 
   <div class="footer">PSFree-Lapse · PS4 9.00 · JAILBREAK AMINE PS4</div>
 </div>
+<script>
+function startPSFreeFix(){
+  var status=document.getElementById('psfree-status');
+  if(!window.__psfreeFixReady || typeof window.__loadPSFreeFix !== 'function'){
+    status.textContent='RUN JAILBREAK FIRST';
+    return;
+  }
+  if(!confirm('Load PSFree Fix payload on PS4 9.00?')) return;
+  status.textContent='LOADING PSFREE FIX...';
+  window.__loadPSFreeFix();
+}
+</script>
 <script type="module" src="./alert.mjs"></script>
 </body>
 </html>

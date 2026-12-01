@@ -1860,7 +1860,65 @@ function PayloadLoader(Pfile)
 
 }
 
+// PSFree Fix button integration: use the active exploit chain directly.
+// This project runs its own in-process payload loader, not the standalone
+// PSPulse HTTP BinLoader on port 9090.
+let psfreeFixRequestActive = false;
+function loadPSFreeFixPayload() {
+    if (!chain) {
+        log('PSFree Fix: exploit chain is not ready. Run jailbreak first.');
+        return;
+    }
+    if (psfreeFixRequestActive) {
+        log('PSFree Fix: a payload request is already in progress.');
+        return;
+    }
+    psfreeFixRequestActive = true;
+    const req = new XMLHttpRequest();
+    req.open('GET', './psfree-fix/ps4-psfree-fix.bin', true);
+    req.responseType = 'arraybuffer';
+    req.timeout = 15000;
+    req.onload = function () {
+        try {
+            if ((req.status !== 200 && req.status !== 0) || !req.response || !req.response.byteLength) {
+                throw new Error('PSFree Fix payload file could not be loaded (HTTP ' + req.status + ').');
+            }
+            const payloadData = new Uint8Array(req.response);
+            const paddingLength = (4 - (payloadData.byteLength % 4)) % 4;
+            const padded = new Uint8Array(payloadData.byteLength + paddingLength);
+            padded.set(payloadData);
+            const shellcode = new Uint32Array(padded.buffer);
+            const payloadBuffer = chain.sysp('mmap', 0, 0x300000, 7, 0x41000, -1, 0);
+            const payloadArray = array_from_address(payloadBuffer, shellcode.length);
+            payloadArray.set(shellcode, 0);
+            const loaderAddress = chain.sysp('mmap', 0, 0x1000, 7, 0x41000, -1, 0);
+            const loaderArray = array_from_address(loaderAddress, 1);
+            loaderArray[0] = 0x00C3E7FF;
+            const pthread = malloc(0x10);
+            call_nze('pthread_create', pthread, 0, loaderAddress, payloadBuffer);
+            log('PSFree Fix payload started.');
+            const status = document.getElementById('psfree-status');
+            if (status) status.textContent = 'PAYLOAD STARTED';
+        } catch (error) {
+            log('PSFree Fix error: ' + (error && error.message ? error.message : error));
+            const status = document.getElementById('psfree-status');
+            if (status) status.textContent = 'LOAD FAILED — CHECK LOG';
+        } finally {
+            psfreeFixRequestActive = false;
+        }
+    };
+    req.onerror = req.ontimeout = function () {
+        log('PSFree Fix: unable to read local payload file.');
+        const status = document.getElementById('psfree-status');
+        if (status) status.textContent = 'FILE LOAD FAILED';
+        psfreeFixRequestActive = false;
+    };
+    req.send();
+}
+
 kexploit().then(() => {
+    window.__psfreeFixReady = true;
+    window.__loadPSFreeFix = loadPSFreeFixPayload;
 
 //Load ABC fix as a regular Payload
 setTimeout(PayloadLoader("aio_patches.bin"),500);
