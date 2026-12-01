@@ -1815,59 +1815,56 @@ function array_from_address(addr, size) {
     return og_array;
 }
 
-// Load payloads with an exact page-aligned mapping instead of reserving 3 MB
-// for every small binary. This reduces avoidable memory pressure on the PS4.
-function loadPayloadFile(path) {
-    return new Promise((resolve, reject) => {
-        const req = new XMLHttpRequest();
-        req.open('GET', path, true);
-        req.responseType = 'arraybuffer';
-        req.timeout = 15000;
-        req.onload = () => {
-            if ((req.status !== 200 && req.status !== 0) || !req.response || !req.response.byteLength) {
-                reject(new Error(`Payload file could not be loaded (HTTP ${req.status}): ${path}`));
-                return;
-            }
-            resolve(new Uint8Array(req.response));
-        };
-        req.onerror = () => reject(new Error(`Network/file read failed: ${path}`));
-        req.ontimeout = () => reject(new Error(`Timed out reading payload: ${path}`));
-        req.send();
-    });
-}
+function PayloadLoader(Pfile)
+{
+    var loader_addr = chain.sysp(
+  'mmap',
+  new Int(0, 0),                         
+  0x1000,                               
+  PROT_READ | PROT_WRITE | PROT_EXEC,    
+  0x41000,                              
+  -1,
+  0
+);
 
-function startPayloadBytes(payloadData, label) {
-    const paddingLength = (4 - (payloadData.byteLength % 4)) % 4;
-    const padded = new Uint8Array(payloadData.byteLength + paddingLength);
-    padded.set(payloadData);
-    const shellcode = new Uint32Array(padded.buffer);
-    const payloadMapSize = Math.max(0x1000, (padded.byteLength + 0xfff) & ~0xfff);
+ var tmpStubArray = array_from_address(loader_addr, 1);
+ tmpStubArray[0] = 0x00C3E7FF;
 
-    const payloadBuffer = chain.sysp('mmap', 0, payloadMapSize, 7, 0x41000, -1, 0);
-    if (!payloadBuffer) throw new Error(`${label}: payload mmap failed`);
-    const payloadArray = array_from_address(payloadBuffer, shellcode.length);
-    payloadArray.set(shellcode, 0);
+ var req = new XMLHttpRequest();
+ req.responseType = "arraybuffer";
+ req.open('GET',Pfile);
+ req.send();
+ req.onreadystatechange = function () {
+  if (req.readyState == 4) {
+   var PLD = req.response;
+   var payload_buffer = chain.sysp('mmap', 0, 0x300000, 7, 0x41000, -1, 0);
+   var pl = array_from_address(payload_buffer, PLD.byteLength*4);
+   var padding = new Uint8Array(4 - (req.response.byteLength % 4) % 4);
+   var tmp = new Uint8Array(req.response.byteLength + padding.byteLength);
+   tmp.set(new Uint8Array(req.response), 0);
+   tmp.set(padding, req.response.byteLength);
+   var shellcode = new Uint32Array(tmp.buffer);
+   pl.set(shellcode,0);
+   var pthread = malloc(0x10);
+   
+    call_nze(
+        'pthread_create',
+        pthread,
+        0,
+        loader_addr,
+        payload_buffer,
+    );	
+   }
+ };
 
-    const loaderAddress = chain.sysp('mmap', 0, 0x1000, 7, 0x41000, -1, 0);
-    if (!loaderAddress) throw new Error(`${label}: loader mmap failed`);
-    const loaderArray = array_from_address(loaderAddress, 1);
-    loaderArray[0] = 0x00C3E7FF;
 
-    const pthread = malloc(0x10);
-    call_nze('pthread_create', pthread, 0, loaderAddress, payloadBuffer);
-    log(`${label}: payload thread started (${payloadData.byteLength} bytes).`);
-}
-
-async function PayloadLoader(path) {
-    const payloadData = await loadPayloadFile(path);
-    startPayloadBytes(payloadData, path);
 }
 
 // PSFree Fix button integration: use the active exploit chain directly.
 // This project runs its own in-process payload loader, not the standalone
 // PSPulse HTTP BinLoader on port 9090.
 let psfreeFixRequestActive = false;
-async function loadPSFreeFixPayload() {
+function loadPSFreeFixPayload() {
     if (!chain) {
         log('PSFree Fix: exploit chain is not ready. Run jailbreak first.');
         return;
@@ -1877,36 +1874,61 @@ async function loadPSFreeFixPayload() {
         return;
     }
     psfreeFixRequestActive = true;
-    const status = document.getElementById('psfree-status');
-    if (status) status.textContent = 'LOADING PSFREE FIX...';
-    try {
-        const payloadData = await loadPayloadFile('./psfree-fix/ps4-psfree-fix.bin');
-        startPayloadBytes(payloadData, 'PSFree Fix');
-        if (status) status.textContent = 'PAYLOAD STARTED';
-    } catch (error) {
-        log('PSFree Fix error: ' + (error && error.message ? error.message : error));
-        if (status) status.textContent = 'LOAD FAILED — CHECK LOG';
-    } finally {
+    const req = new XMLHttpRequest();
+    req.open('GET', './psfree-fix/ps4-psfree-fix.bin', true);
+    req.responseType = 'arraybuffer';
+    req.timeout = 15000;
+    req.onload = function () {
+        try {
+            if ((req.status !== 200 && req.status !== 0) || !req.response || !req.response.byteLength) {
+                throw new Error('PSFree Fix payload file could not be loaded (HTTP ' + req.status + ').');
+            }
+            const payloadData = new Uint8Array(req.response);
+            const paddingLength = (4 - (payloadData.byteLength % 4)) % 4;
+            const padded = new Uint8Array(payloadData.byteLength + paddingLength);
+            padded.set(payloadData);
+            const shellcode = new Uint32Array(padded.buffer);
+            const payloadBuffer = chain.sysp('mmap', 0, 0x300000, 7, 0x41000, -1, 0);
+            const payloadArray = array_from_address(payloadBuffer, shellcode.length);
+            payloadArray.set(shellcode, 0);
+            const loaderAddress = chain.sysp('mmap', 0, 0x1000, 7, 0x41000, -1, 0);
+            const loaderArray = array_from_address(loaderAddress, 1);
+            loaderArray[0] = 0x00C3E7FF;
+            const pthread = malloc(0x10);
+            call_nze('pthread_create', pthread, 0, loaderAddress, payloadBuffer);
+            log('PSFree Fix payload started.');
+            const status = document.getElementById('psfree-status');
+            if (status) status.textContent = 'PAYLOAD SENT';
+            if (typeof window.__psfreeFixStatusSuccess === 'function') window.__psfreeFixStatusSuccess();
+        } catch (error) {
+            log('PSFree Fix error: ' + (error && error.message ? error.message : error));
+            const status = document.getElementById('psfree-status');
+            if (status) status.textContent = 'LOAD FAILED — CHECK LOG';
+            if (typeof window.__psfreeFixStatusFailure === 'function') window.__psfreeFixStatusFailure();
+        } finally {
+            psfreeFixRequestActive = false;
+        }
+    };
+    req.onerror = req.ontimeout = function () {
+        log('PSFree Fix: unable to read local payload file.');
+        const status = document.getElementById('psfree-status');
+        if (status) status.textContent = 'FILE LOAD FAILED';
+        if (typeof window.__psfreeFixStatusFailure === 'function') window.__psfreeFixStatusFailure();
         psfreeFixRequestActive = false;
-    }
+    };
+    req.send();
 }
 
-kexploit().then(async () => {
-    // Expose the PSFree Fix action only after the exploit chain is available.
+kexploit().then(() => {
     window.__psfreeFixReady = true;
     window.__loadPSFreeFix = loadPSFreeFixPayload;
 
-    try {
-        await PayloadLoader("aio_patches.bin");
-        log("AIO Fix payload started.");
-        await PayloadLoader("goldhen.bin");
-        log("GoldHEN payload started.");
-        if (typeof window.__goldhenStatusSuccess === "function") window.__goldhenStatusSuccess();
-    } catch (error) {
-        log('Payload loading failed: ' + (error && error.message ? error.message : error));
-        if (typeof window.__goldhenStatusFailure === "function") window.__goldhenStatusFailure();
-    }
-}).catch(error => {
-    log('Jailbreak failed: ' + (error && error.message ? error.message : error));
-    if (typeof window.__goldhenStatusFailure === "function") window.__goldhenStatusFailure();
-});
+//Load ABC fix as a regular Payload
+setTimeout(PayloadLoader("aio_patches.bin"),500);
+log("AIO Fixes Applied.!");
+//Load GoldHEN :)
+setTimeout(PayloadLoader("goldhen.bin"),500);
+log("GoldHEN Loaded.!");
+if (typeof window.__goldhenStatusSuccess === "function") window.__goldhenStatusSuccess();
+
+}).catch(() => { if (typeof window.__goldhenStatusFailure === "function") window.__goldhenStatusFailure(); });
